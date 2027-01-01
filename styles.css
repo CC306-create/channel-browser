@@ -12,8 +12,10 @@
   box-sizing: border-box;
 }
 
+html,
 body {
   margin: 0;
+  overflow-x: hidden;
   font-family: system-ui, -apple-system, sans-serif;
   background: var(--bg);
   color: var(--text);
@@ -26,22 +28,25 @@ body {
   z-index: 20;
   background: var(--bg);
   border-bottom: 1px solid var(--border);
-  padding: 10px 12px;
+  padding: calc(10px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 10px
+    calc(12px + env(safe-area-inset-left));
 }
 
 .search-row {
   display: flex;
   gap: 8px;
+  min-width: 0;
 }
 
 .search-row input {
   flex: 1;
+  min-width: 0;
   padding: 10px 12px;
   border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
-  font-size: 14px;
+  font-size: 16px;
 }
 
 .main-nav {
@@ -60,6 +65,11 @@ body {
   border-radius: 6px;
   padding: 8px 12px;
   cursor: pointer;
+}
+
+.search-row button {
+  flex-shrink: 0;
+  font-size: 15px;
 }
 
 .channel-header {
@@ -124,7 +134,8 @@ body {
 }
 
 main {
-  padding: 12px;
+  padding: 12px calc(12px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom))
+    calc(12px + env(safe-area-inset-left));
 }
 
 .status {
@@ -312,7 +323,7 @@ main {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 8px 12px;
+  padding: calc(8px + env(safe-area-inset-top)) 12px 8px 12px;
   background: #0c0d10;
   border-bottom: 1px solid var(--border);
 }

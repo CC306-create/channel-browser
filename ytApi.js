@@ -64,36 +64,58 @@ export class YouTubeChannelAPI {
   }
 
   async searchChannel(query) {
-    const searchRes = await this.request("search", {
-      part: "snippet",
-      type: "channel",
-      maxResults: 1,
-      q: query
-    });
+    const clean = (query || "").trim();
+    if (!clean) return null;
 
-    const item = searchRes.items?.[0];
-    if (!item) return null;
+    let channelId = null;
 
-    const channelId = item.id.channelId;
+    const handle = clean.startsWith("@") ? clean.slice(1) : clean;
+    if (!handle.includes(" ")) {
+      try {
+        const handleRes = await this.request("channels", {
+          part: "id",
+          forHandle: handle
+        });
+        channelId = handleRes.items?.[0]?.id || null;
+      } catch {
+        // Fall back to search endpoint
+      }
+    }
+
+    if (!channelId) {
+      const searchRes = await this.request("search", {
+        part: "snippet",
+        type: "channel",
+        maxResults: 5,
+        q: clean
+      });
+      const items = searchRes.items || [];
+      const exact = items.find(
+        (i) => (i.snippet?.title || "").toLowerCase() === clean.toLowerCase()
+      );
+      const picked = exact || items[0];
+      channelId = picked?.id?.channelId || picked?.snippet?.channelId || null;
+    }
+
+    if (!channelId) return null;
+
     const channelRes = await this.request("channels", {
       part: "snippet,contentDetails",
       id: channelId
     });
 
     const ch = channelRes.items?.[0];
+    if (!ch) return null;
+
     const thumbs = ch?.snippet?.thumbnails || {};
     const avatar = normalizeAvatarUrl(
-      thumbs.high?.url ||
-        thumbs.medium?.url ||
-        thumbs.default?.url ||
-        item.snippet?.thumbnails?.default?.url ||
-        "",
+      thumbs.high?.url || thumbs.medium?.url || thumbs.default?.url || "",
       240
     );
 
     return {
-      id: channelId,
-      title: ch?.snippet?.title || item.snippet.title,
+      id: ch.id,
+      title: ch?.snippet?.title || clean,
       description: ch?.snippet?.description || "",
       avatar,
       uploadsPlaylistId: ch?.contentDetails?.relatedPlaylists?.uploads || ""
