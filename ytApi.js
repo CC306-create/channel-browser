@@ -1,7 +1,9 @@
 const DEFAULT_STORAGE_KEYS = {
   timestamps: "yt_channel_browser_timestamps_v1",
   history: "yt_channel_browser_history_v1",
-  channels: "yt_channel_browser_channels_v1"
+  channels: "yt_channel_browser_channels_v1",
+  subs: "yt_channel_browser_subs_v1",
+  folders: "yt_channel_browser_folders_v1"
 };
 
 function readJson(key, fallback) {
@@ -30,10 +32,14 @@ export function normalizeAvatarUrl(url, sizePx = 240) {
 }
 
 export function getBestThumbUrl(videoId, fallbackUrl = "") {
-  if (videoId) {
-    return `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/maxresdefault.jpg`;
+  const clean = (fallbackUrl || "").trim();
+  if (clean && !clean.includes("maxresdefault.jpg") && !clean.includes("sddefault.jpg")) {
+    return clean;
   }
-  return fallbackUrl || "";
+  if (videoId) {
+    return `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/hqdefault.jpg`;
+  }
+  return clean;
 }
 
 export class YouTubeChannelAPI {
@@ -61,6 +67,54 @@ export class YouTubeChannelAPI {
       throw new Error(`YouTube API error: ${res.status}`);
     }
     return res.json();
+  }
+
+  async searchAll(query, { maxVideos = 20, maxChannels = 6 } = {}) {
+    const clean = (query || "").trim();
+    if (!clean) return { videos: [], channels: [] };
+
+    const [videoData, channelData] = await Promise.all([
+      this.request("search", {
+        part: "snippet",
+        type: "video",
+        maxResults: maxVideos,
+        q: clean
+      }),
+      this.request("search", {
+        part: "snippet",
+        type: "channel",
+        maxResults: maxChannels,
+        q: clean
+      })
+    ]);
+
+    const videos = (videoData.items || [])
+      .filter((item) => item.id?.videoId)
+      .map((item) => {
+        const videoId = item.id.videoId;
+        const fallback =
+          item.snippet?.thumbnails?.high?.url ||
+          item.snippet?.thumbnails?.medium?.url ||
+          item.snippet?.thumbnails?.default?.url ||
+          "";
+        return {
+          id: videoId,
+          title: item.snippet?.title || "",
+          description: item.snippet?.description || "",
+          channelId: item.snippet?.channelId || "",
+          channelTitle: item.snippet?.channelTitle || "",
+          channelAvatar: "",
+          thumb: getBestThumbUrl(videoId, fallback)
+        };
+      });
+
+    const channelIds = (channelData.items || [])
+      .map((item) => item.id?.channelId || item.snippet?.channelId)
+      .filter(Boolean);
+
+    const channels = channelIds.length ? await this.getChannelsByIds(channelIds) : [];
+
+    return { videos, channels };
   }
 
   async searchChannel(query) {
@@ -98,50 +152,38 @@ export class YouTubeChannelAPI {
     }
 
     if (!channelId) return null;
-
-    const channelRes = await this.request("channels", {
-      part: "snippet,contentDetails",
-      id: channelId
-    });
-
-    const ch = channelRes.items?.[0];
-    if (!ch) return null;
-
-    const thumbs = ch?.snippet?.thumbnails || {};
-    const avatar = normalizeAvatarUrl(
-      thumbs.high?.url || thumbs.medium?.url || thumbs.default?.url || "",
-      240
-    );
-
-    return {
-      id: ch.id,
-      title: ch?.snippet?.title || clean,
-      description: ch?.snippet?.description || "",
-      avatar,
-      uploadsPlaylistId: ch?.contentDetails?.relatedPlaylists?.uploads || ""
-    };
+    const list = await this.getChannelsByIds([channelId]);
+    return list[0] || null;
   }
 
   async getChannelsByIds(ids = []) {
     const cleanIds = ids.filter(Boolean);
     if (!cleanIds.length) return [];
-    const data = await this.request("channels", {
-      part: "snippet,contentDetails",
-      id: cleanIds.join(",")
-    });
-    return (data.items || []).map((ch) => {
-      const thumbs = ch?.snippet?.thumbnails || {};
-      return {
-        id: ch.id,
-        title: ch.snippet?.title || "",
-        description: ch.snippet?.description || "",
-        avatar: normalizeAvatarUrl(
-          thumbs.high?.url || thumbs.medium?.url || thumbs.default?.url || "",
-          240
-        ),
-        uploadsPlaylistId: ch.contentDetails?.relatedPlaylists?.uploads || ""
-      };
-    });
+    const chunks = [];
+    for (let i = 0; i < cleanIds.length; i += 50) {
+      chunks.push(cleanIds.slice(i, i + 50));
+    }
+    const results = [];
+    for (const chunk of chunks) {
+      const data = await this.request("channels", {
+        part: "snippet,contentDetails",
+        id: chunk.join(",")
+      });
+      (data.items || []).forEach((ch) => {
+        const thumbs = ch?.snippet?.thumbnails || {};
+        results.push({
+          id: ch.id,
+          title: ch.snippet?.title || "",
+          description: ch.snippet?.description || "",
+          avatar: normalizeAvatarUrl(
+            thumbs.high?.url || thumbs.medium?.url || thumbs.default?.url || "",
+            240
+          ),
+          uploadsPlaylistId: ch.contentDetails?.relatedPlaylists?.uploads || ""
+        });
+      });
+    }
+    return results;
   }
 
   async getPlaylistPage(playlistId, { pageToken = "", maxResults = 24, channelMeta = {} } = {}) {
@@ -155,9 +197,9 @@ export class YouTubeChannelAPI {
     const items = (data.items || []).map((item) => {
       const videoId = item.contentDetails?.videoId;
       const fallback =
-        item.snippet?.thumbnails?.maxres?.url ||
         item.snippet?.thumbnails?.high?.url ||
         item.snippet?.thumbnails?.medium?.url ||
+        item.snippet?.thumbnails?.default?.url ||
         "";
       return {
         id: videoId,
@@ -187,13 +229,46 @@ export class YouTubeChannelAPI {
       title: pl.snippet?.title || "",
       description: pl.snippet?.description || "",
       thumb:
-        pl.snippet?.thumbnails?.maxres?.url ||
         pl.snippet?.thumbnails?.high?.url ||
         pl.snippet?.thumbnails?.medium?.url ||
+        pl.snippet?.thumbnails?.default?.url ||
         ""
     }));
   }
 
+  // Folders / groups for saved channels
+  getFolders() {
+    return readJson(this.keys.folders, []);
+  }
+
+  createFolder(name) {
+    const clean = (name || "").trim();
+    if (!clean) return this.getFolders();
+    const folders = this.getFolders();
+    if (!folders.some((f) => f.toLowerCase() === clean.toLowerCase())) {
+      folders.push(clean);
+      writeJson(this.keys.folders, folders);
+    }
+    return folders;
+  }
+
+  deleteFolder(name) {
+    const folders = this.getFolders().filter((f) => f !== name);
+    writeJson(this.keys.folders, folders);
+    const channels = this.getSavedChannels().map((c) =>
+      c.folder === name ? { ...c, folder: "" } : c
+    );
+    writeJson(this.keys.channels, channels);
+  }
+
+  setChannelFolder(channelId, folderName) {
+    const next = this.getSavedChannels().map((c) =>
+      c.id === channelId ? { ...c, folder: folderName || "" } : c
+    );
+    writeJson(this.keys.channels, next);
+  }
+
+  // Saved channels
   getSavedChannels() {
     return readJson(this.keys.channels, []);
   }
@@ -202,22 +277,46 @@ export class YouTubeChannelAPI {
     return this.getSavedChannels().some((c) => c.id === channelId);
   }
 
-  toggleSavedChannel(channelRecord) {
+  addChannel(channelRecord, folder = "") {
     const list = this.getSavedChannels();
-    const exists = list.some((c) => c.id === channelRecord.id);
-    const next = exists
-      ? list.filter((c) => c.id !== channelRecord.id)
-      : [channelRecord, ...list].slice(0, 50);
+    if (list.some((c) => c.id === channelRecord.id)) return true;
+    const next = [{ ...channelRecord, folder: channelRecord.folder || folder || "" }, ...list].slice(
+      0,
+      200
+    );
     writeJson(this.keys.channels, next);
-    return !exists;
+    return true;
   }
 
-  updateSavedChannels(nextList) {
-    writeJson(this.keys.channels, nextList.slice(0, 50));
+  removeChannel(channelId) {
+    const next = this.getSavedChannels().filter((c) => c.id !== channelId);
+    writeJson(this.keys.channels, next);
+    return false;
   }
 
+  toggleSavedChannel(channelRecord, folder = "") {
+    if (this.isChannelSaved(channelRecord.id)) {
+      return this.removeChannel(channelRecord.id);
+    }
+    return this.addChannel(channelRecord, folder);
+  }
+
+  // Imported subscriptions
+  getImportedSubs() {
+    return readJson(this.keys.subs, []);
+  }
+
+  saveImportedSubs(list) {
+    writeJson(this.keys.subs, list);
+  }
+
+  // Watch history
   getHistory() {
-    return readJson(this.keys.history, []);
+    const list = readJson(this.keys.history, []);
+    return list.map((item) => ({
+      ...item,
+      thumb: getBestThumbUrl(item.id, item.thumb)
+    }));
   }
 
   getTimestamp(videoId) {
@@ -236,7 +335,7 @@ export class YouTubeChannelAPI {
       id: video.id,
       title: video.title,
       description: video.description || "",
-      thumb: video.thumb || getBestThumbUrl(video.id),
+      thumb: getBestThumbUrl(video.id, video.thumb),
       channelId: video.channelId || "",
       channelTitle: video.channelTitle || "",
       channelAvatar: normalizeAvatarUrl(video.channelAvatar || "", 88),
