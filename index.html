@@ -14,15 +14,15 @@
 <body>
   <header class="topbar">
     <form id="search-form" class="search-row" autocomplete="off">
+      <button id="back-from-search" class="tab hidden" type="button">← Back</button>
       <input id="channel-input" type="search" placeholder="Search videos or channels (e.g. car, metal gear)..." />
       <button id="search-btn" type="submit">Search</button>
     </form>
 
     <nav class="main-nav">
       <button id="tab-channels" class="tab active" type="button">Channels</button>
-      <button id="tab-search" class="tab" type="button">Results</button>
-      <button id="tab-subs" class="tab" type="button">Subs</button>
       <button id="tab-history" class="tab" type="button">History</button>
+      <button id="tab-settings" class="tab" type="button">Settings</button>
     </nav>
 
     <div id="channel-header" class="channel-header hidden">
@@ -49,7 +49,13 @@
           <button id="delete-folder-btn" class="remove-btn hidden" type="button">Delete folder</button>
         </div>
       </div>
+
       <div id="channels-grid" class="channel-list"></div>
+
+      <div id="folder-add-section" class="hidden">
+        <h3 class="section-heading">Add channels to this folder</h3>
+        <div id="folder-available-grid" class="channel-list"></div>
+      </div>
     </section>
 
     <section id="search-view" class="hidden">
@@ -63,18 +69,32 @@
       </div>
     </section>
 
-    <section id="subs-view" class="hidden">
-      <div class="subs-toolbar">
-        <label class="tab upload-label">
-          Import subscriptions.csv
-          <input id="subs-file-input" type="file" accept=".csv,text/csv" hidden />
-        </label>
-        <span class="subs-hint">From Google Takeout → YouTube → subscriptions.csv</span>
-      </div>
-      <div id="subs-grid" class="channel-list"></div>
-    </section>
-
     <section id="history-view" class="grid-4 hidden"></section>
+
+    <section id="settings-view" class="hidden">
+      <div class="settings-card">
+        <h3>Backup &amp; Transfer</h3>
+        <p class="settings-desc">Save your channels, folders, and history to a file so you can move them to another device.</p>
+        <div class="settings-actions">
+          <button id="export-backup-btn" class="tab" type="button">Export Backup (.json)</button>
+          <label class="tab upload-label">
+            Import Backup (.json)
+            <input id="import-backup-input" type="file" accept=".json,application/json" hidden />
+          </label>
+        </div>
+      </div>
+
+      <div class="settings-card">
+        <h3>Import YouTube Subscriptions</h3>
+        <p class="settings-desc">Upload your <code>subscriptions.csv</code> from Google Takeout → YouTube to add your subscribed channels.</p>
+        <div class="settings-actions">
+          <label class="tab upload-label">
+            Import subscriptions.csv
+            <input id="subs-file-input" type="file" accept=".csv,text/csv" hidden />
+          </label>
+        </div>
+      </div>
+    </section>
 
     <section id="videos-view" class="hidden">
       <div id="videos-grid" class="grid-4"></div>

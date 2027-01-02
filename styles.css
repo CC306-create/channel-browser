@@ -148,7 +148,7 @@ main {
 .section-heading {
   font-size: 14px;
   color: var(--muted);
-  margin: 8px 0 6px;
+  margin: 14px 0 8px;
   font-weight: 600;
 }
 
@@ -156,7 +156,7 @@ main {
   display: none !important;
 }
 
-/* Folder / group bar */
+/* Folder pills */
 .folder-bar {
   display: flex;
   align-items: center;
@@ -186,7 +186,7 @@ main {
   background: var(--surface);
   color: var(--muted);
   border-radius: 999px;
-  padding: 5px 11px;
+  padding: 5px 12px;
   font-size: 12px;
   cursor: pointer;
   white-space: nowrap;
@@ -198,8 +198,7 @@ main {
   background: rgba(59, 130, 246, 0.16);
 }
 
-.playlist-bar,
-.subs-toolbar {
+.playlist-bar {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -207,15 +206,37 @@ main {
   flex-wrap: wrap;
 }
 
+/* Settings */
+.settings-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px;
+  margin-bottom: 12px;
+}
+
+.settings-card h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+.settings-desc {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.settings-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .upload-label {
   display: inline-flex;
   align-items: center;
   border-color: var(--accent);
-}
-
-.subs-hint {
-  font-size: 12px;
-  color: var(--muted);
 }
 
 .grid-4 {
@@ -228,8 +249,8 @@ main {
 .channel-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
-  gap: 18px 14px;
-  padding: 6px 4px;
+  gap: 16px 12px;
+  padding: 4px 0;
 }
 
 .channel-tile {
@@ -301,22 +322,12 @@ main {
   margin-top: 2px;
 }
 
-.folder-select {
-  width: 100%;
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 4px 6px;
-  font-size: 11px;
-}
-
 .add-pill {
   border: 1px solid var(--border);
   background: var(--bg);
   color: var(--text);
   border-radius: 999px;
-  padding: 3px 10px;
+  padding: 4px 10px;
   font-size: 11px;
   cursor: pointer;
 }

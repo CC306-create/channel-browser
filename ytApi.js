@@ -2,7 +2,6 @@ const DEFAULT_STORAGE_KEYS = {
   timestamps: "yt_channel_browser_timestamps_v1",
   history: "yt_channel_browser_history_v1",
   channels: "yt_channel_browser_channels_v1",
-  subs: "yt_channel_browser_subs_v1",
   folders: "yt_channel_browser_folders_v1"
 };
 
@@ -122,7 +121,6 @@ export class YouTubeChannelAPI {
     if (!clean) return null;
 
     let channelId = null;
-
     const handle = clean.startsWith("@") ? clean.slice(1) : clean;
     if (!handle.includes(" ")) {
       try {
@@ -132,7 +130,7 @@ export class YouTubeChannelAPI {
         });
         channelId = handleRes.items?.[0]?.id || null;
       } catch {
-        // Fall back to search endpoint
+        // Fall back to search
       }
     }
 
@@ -236,7 +234,7 @@ export class YouTubeChannelAPI {
     }));
   }
 
-  // Folders / groups for saved channels
+  // Folders
   getFolders() {
     return readJson(this.keys.folders, []);
   }
@@ -282,7 +280,7 @@ export class YouTubeChannelAPI {
     if (list.some((c) => c.id === channelRecord.id)) return true;
     const next = [{ ...channelRecord, folder: channelRecord.folder || folder || "" }, ...list].slice(
       0,
-      200
+      500
     );
     writeJson(this.keys.channels, next);
     return true;
@@ -301,13 +299,25 @@ export class YouTubeChannelAPI {
     return this.addChannel(channelRecord, folder);
   }
 
-  // Imported subscriptions
-  getImportedSubs() {
-    return readJson(this.keys.subs, []);
+  // Backup Export / Import
+  exportBackup() {
+    return {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      channels: this.getSavedChannels(),
+      folders: this.getFolders(),
+      history: this.getHistory(),
+      timestamps: readJson(this.keys.timestamps, {})
+    };
   }
 
-  saveImportedSubs(list) {
-    writeJson(this.keys.subs, list);
+  importBackup(data) {
+    if (Array.isArray(data.folders)) writeJson(this.keys.folders, data.folders);
+    if (Array.isArray(data.channels)) writeJson(this.keys.channels, data.channels);
+    if (Array.isArray(data.history)) writeJson(this.keys.history, data.history);
+    if (data.timestamps && typeof data.timestamps === "object") {
+      writeJson(this.keys.timestamps, data.timestamps);
+    }
   }
 
   // Watch history

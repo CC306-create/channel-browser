@@ -4,19 +4,21 @@ const API_KEY = "AIzaSyClYaWwRSbmMQPaZrW4CcCLzeHRG3XnKeo";
 const api = new YouTubeChannelAPI({ apiKey: API_KEY });
 
 const searchForm = document.getElementById("search-form");
+const backFromSearchBtn = document.getElementById("back-from-search");
 const channelInput = document.getElementById("channel-input");
 const statusEl = document.getElementById("status");
 
 const tabChannels = document.getElementById("tab-channels");
-const tabSearch = document.getElementById("tab-search");
-const tabSubs = document.getElementById("tab-subs");
 const tabHistory = document.getElementById("tab-history");
+const tabSettings = document.getElementById("tab-settings");
 
 const channelsView = document.getElementById("channels-view");
 const folderPills = document.getElementById("folder-pills");
 const newFolderBtn = document.getElementById("new-folder-btn");
 const deleteFolderBtn = document.getElementById("delete-folder-btn");
 const channelsGrid = document.getElementById("channels-grid");
+const folderAddSection = document.getElementById("folder-add-section");
+const folderAvailableGrid = document.getElementById("folder-available-grid");
 
 const searchView = document.getElementById("search-view");
 const searchChannelsSection = document.getElementById("search-channels-section");
@@ -24,11 +26,12 @@ const searchChannelsGrid = document.getElementById("search-channels-grid");
 const searchVideosSection = document.getElementById("search-videos-section");
 const searchVideosGrid = document.getElementById("search-videos-grid");
 
-const subsView = document.getElementById("subs-view");
-const subsFileInput = document.getElementById("subs-file-input");
-const subsGrid = document.getElementById("subs-grid");
-
 const historyView = document.getElementById("history-view");
+const settingsView = document.getElementById("settings-view");
+const exportBackupBtn = document.getElementById("export-backup-btn");
+const importBackupInput = document.getElementById("import-backup-input");
+const subsFileInput = document.getElementById("subs-file-input");
+
 const videosView = document.getElementById("videos-view");
 const videosGrid = document.getElementById("videos-grid");
 const playlistsView = document.getElementById("playlists-view");
@@ -50,32 +53,42 @@ const playerTitle = document.getElementById("player-title");
 const nextVideoBtn = document.getElementById("next-video-btn");
 const closePlayerBtn = document.getElementById("close-player");
 
-let activeFolderFilter = "ALL"; // "ALL" | "UNGROUPED" | folderName
+let activeFolderFilter = "ALL"; // "ALL" | folderName
 let activeChannel = null;
 let currentQueue = [];
 let currentIndex = -1;
 let ytPlayer = null;
+let ytApiReady = false;
+let pendingVideo = null;
 let progressTimer = null;
 
+window.onYouTubeIframeAPIReady = () => {
+  ytApiReady = true;
+  if (pendingVideo) {
+    mountOrLoadPlayer(pendingVideo.video, pendingVideo.startSeconds);
+    pendingVideo = null;
+  }
+};
+
 function setMainView(viewName) {
-  [channelsView, searchView, subsView, historyView, videosView, playlistsView].forEach((el) =>
+  [channelsView, searchView, historyView, settingsView, videosView, playlistsView].forEach((el) =>
     el.classList.add("hidden")
   );
-  [tabChannels, tabSearch, tabSubs, tabHistory].forEach((btn) => btn.classList.remove("active"));
+  [tabChannels, tabHistory, tabSettings].forEach((btn) => btn.classList.remove("active"));
   channelHeader.classList.add("hidden");
+  backFromSearchBtn.classList.toggle("hidden", viewName !== "search");
 
   if (viewName === "channels") {
     channelsView.classList.remove("hidden");
     tabChannels.classList.add("active");
   } else if (viewName === "search") {
     searchView.classList.remove("hidden");
-    tabSearch.classList.add("active");
-  } else if (viewName === "subs") {
-    subsView.classList.remove("hidden");
-    tabSubs.classList.add("active");
   } else if (viewName === "history") {
     historyView.classList.remove("hidden");
     tabHistory.classList.add("active");
+  } else if (viewName === "settings") {
+    settingsView.classList.remove("hidden");
+    tabSettings.classList.add("active");
   } else if (viewName === "videos") {
     channelHeader.classList.remove("hidden");
     videosView.classList.remove("hidden");
@@ -116,11 +129,7 @@ function renderFolderPills() {
   const folders = api.getFolders();
   folderPills.innerHTML = "";
 
-  const defs = [
-    { key: "ALL", label: "All" },
-    { key: "UNGROUPED", label: "Ungrouped" },
-    ...folders.map((f) => ({ key: f, label: f }))
-  ];
+  const defs = [{ key: "ALL", label: "All" }, ...folders.map((f) => ({ key: f, label: f }))];
 
   defs.forEach(({ key, label }) => {
     const btn = document.createElement("button");
@@ -134,16 +143,12 @@ function renderFolderPills() {
     folderPills.appendChild(btn);
   });
 
-  const canDelete =
-    activeFolderFilter !== "ALL" &&
-    activeFolderFilter !== "UNGROUPED" &&
-    folders.includes(activeFolderFilter);
+  const canDelete = activeFolderFilter !== "ALL" && folders.includes(activeFolderFilter);
   deleteFolderBtn.classList.toggle("hidden", !canDelete);
 }
 
-function renderChannelTiles(container, channels, { mode = "external" } = {}) {
+function renderChannelTiles(container, channels, { mode = "all" } = {}) {
   container.innerHTML = "";
-  const folders = api.getFolders();
 
   channels.forEach((ch) => {
     const tile = document.createElement("div");
@@ -156,38 +161,14 @@ function renderChannelTiles(container, channels, { mode = "external" } = {}) {
     tile.appendChild(name);
 
     tile.addEventListener("click", (e) => {
-      if (e.target.closest("button, select")) return;
+      if (e.target.closest("button")) return;
       openChannel(ch);
     });
 
     const controls = document.createElement("div");
     controls.className = "tile-controls";
 
-    if (mode === "saved") {
-      const select = document.createElement("select");
-      select.className = "folder-select";
-      select.setAttribute("aria-label", `Folder for ${ch.title}`);
-
-      const optNone = document.createElement("option");
-      optNone.value = "";
-      optNone.textContent = "No folder";
-      select.appendChild(optNone);
-
-      folders.forEach((f) => {
-        const opt = document.createElement("option");
-        opt.value = f;
-        opt.textContent = f;
-        select.appendChild(opt);
-      });
-      select.value = ch.folder || "";
-
-      select.addEventListener("change", (e) => {
-        e.stopPropagation();
-        api.setChannelFolder(ch.id, select.value);
-        renderSavedChannels();
-      });
-      controls.appendChild(select);
-
+    if (mode === "all") {
       const rm = document.createElement("button");
       rm.type = "button";
       rm.className = "remove-btn";
@@ -198,21 +179,40 @@ function renderChannelTiles(container, channels, { mode = "external" } = {}) {
         renderSavedChannels();
       });
       controls.appendChild(rm);
-    } else {
+    } else if (mode === "in-folder") {
+      const rm = document.createElement("button");
+      rm.type = "button";
+      rm.className = "remove-btn";
+      rm.textContent = "Remove";
+      rm.addEventListener("click", (e) => {
+        e.stopPropagation();
+        api.setChannelFolder(ch.id, "");
+        renderSavedChannels();
+      });
+      controls.appendChild(rm);
+    } else if (mode === "add-to-folder") {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "add-pill";
+      btn.textContent = "+ Add";
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        api.setChannelFolder(ch.id, activeFolderFilter);
+        renderSavedChannels();
+      });
+      controls.appendChild(btn);
+    } else if (mode === "search") {
       const btn = document.createElement("button");
       btn.type = "button";
       const updateBtn = () => {
         const saved = api.isChannelSaved(ch.id);
         btn.className = `add-pill ${saved ? "added" : ""}`;
-        btn.textContent = saved ? "Added" : "+ Add";
+        btn.textContent = saved ? "Remove" : "+ Add";
       };
       updateBtn();
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
-        const folderToUse =
-          activeFolderFilter !== "ALL" && activeFolderFilter !== "UNGROUPED"
-            ? activeFolderFilter
-            : "";
+        const folderToUse = activeFolderFilter !== "ALL" ? activeFolderFilter : "";
         api.toggleSavedChannel(ch, folderToUse);
         updateBtn();
       });
@@ -286,24 +286,23 @@ function renderSavedChannels() {
   renderFolderPills();
 
   const all = api.getSavedChannels();
-  const filtered = all.filter((ch) => {
-    if (activeFolderFilter === "ALL") return true;
-    if (activeFolderFilter === "UNGROUPED") return !ch.folder;
-    return ch.folder === activeFolderFilter;
-  });
-
-  if (!all.length) {
-    statusEl.textContent = 'No channels added yet. Search above or import from Subs.';
-  } else if (!filtered.length) {
-    statusEl.textContent = `No channels in "${activeFolderFilter}".`;
-  } else {
-    statusEl.textContent =
-      activeFolderFilter === "ALL"
-        ? `${filtered.length} saved channels`
-        : `${filtered.length} channels in ${activeFolderFilter}`;
+  if (activeFolderFilter === "ALL") {
+    folderAddSection.classList.add("hidden");
+    statusEl.textContent = all.length
+      ? `${all.length} saved channels`
+      : 'No channels added yet. Search above or import from Settings.';
+    renderChannelTiles(channelsGrid, all, { mode: "all" });
+    return;
   }
 
-  renderChannelTiles(channelsGrid, filtered, { mode: "saved" });
+  const inFolder = all.filter((ch) => ch.folder === activeFolderFilter);
+  const notInFolder = all.filter((ch) => ch.folder !== activeFolderFilter);
+
+  statusEl.textContent = `${inFolder.length} channels in ${activeFolderFilter}`;
+  renderChannelTiles(channelsGrid, inFolder, { mode: "in-folder" });
+
+  folderAddSection.classList.toggle("hidden", notInFolder.length === 0);
+  renderChannelTiles(folderAvailableGrid, notInFolder, { mode: "add-to-folder" });
 }
 
 function renderHistory() {
@@ -313,13 +312,9 @@ function renderHistory() {
   renderVideoCards(historyView, list, { allowRemove: true });
 }
 
-function renderSubs() {
-  setMainView("subs");
-  const list = api.getImportedSubs();
-  statusEl.textContent = list.length
-    ? `${list.length} subscribed channels loaded. Tap + Add to pin any channel to your Channels tab.`
-    : "Import your YouTube subscriptions.csv from Google Takeout to browse all your subscribed channels.";
-  renderChannelTiles(subsGrid, list, { mode: "external" });
+function renderSettings() {
+  setMainView("settings");
+  statusEl.textContent = "";
 }
 
 async function openChannel(ch) {
@@ -384,11 +379,29 @@ async function openPlaylists() {
   });
 }
 
+function mountOrLoadPlayer(video, startSeconds) {
+  if (ytPlayer && typeof ytPlayer.loadVideoById === "function") {
+    ytPlayer.loadVideoById({ videoId: video.id, startSeconds });
+    return;
+  }
+  ytPlayer = new window.YT.Player("yt-player", {
+    videoId: video.id,
+    playerVars: { autoplay: 1, playsinline: 1, start: startSeconds, rel: 0 },
+    events: {
+      onStateChange: (e) => {
+        if (e.data === window.YT.PlayerState.ENDED && currentIndex + 1 < currentQueue.length) {
+          openPlayer(currentQueue, currentIndex + 1);
+        }
+      }
+    }
+  });
+}
+
 function openPlayer(queue, idx) {
   currentQueue = queue;
   currentIndex = idx;
   const video = queue[idx];
-  if (!video) return;
+  if (!video || !video.id) return;
 
   playerModal.classList.remove("hidden");
   playerModal.setAttribute("aria-hidden", "false");
@@ -397,24 +410,12 @@ function openPlayer(queue, idx) {
   api.recordHistory(video, api.getTimestamp(video.id));
 
   const startSeconds = api.getTimestamp(video.id);
-  const loadVideo = () => {
-    if (ytPlayer && typeof ytPlayer.loadVideoById === "function") {
-      ytPlayer.loadVideoById({ videoId: video.id, startSeconds });
-    } else if (window.YT && window.YT.Player) {
-      ytPlayer = new window.YT.Player("yt-player", {
-        videoId: video.id,
-        playerVars: { autoplay: 1, playsinline: 1, start: startSeconds, rel: 0 },
-        events: {
-          onStateChange: (e) => {
-            if (e.data === window.YT.PlayerState.ENDED && currentIndex + 1 < currentQueue.length) {
-              openPlayer(currentQueue, currentIndex + 1);
-            }
-          }
-        }
-      });
-    }
-  };
-  loadVideo();
+  if (ytApiReady || (window.YT && window.YT.Player)) {
+    ytApiReady = true;
+    mountOrLoadPlayer(video, startSeconds);
+  } else {
+    pendingVideo = { video, startSeconds };
+  }
 
   clearInterval(progressTimer);
   progressTimer = setInterval(() => {
@@ -433,6 +434,7 @@ function closePlayer() {
   playerModal.setAttribute("aria-hidden", "true");
 }
 
+// Folder events
 newFolderBtn.addEventListener("click", () => {
   const name = window.prompt("Folder name (e.g. Gaming, Metal Gear, Cars):");
   if (!name) return;
@@ -442,14 +444,42 @@ newFolderBtn.addEventListener("click", () => {
 });
 
 deleteFolderBtn.addEventListener("click", () => {
-  if (activeFolderFilter === "ALL" || activeFolderFilter === "UNGROUPED") return;
+  if (activeFolderFilter === "ALL") return;
   const folderName = activeFolderFilter;
-  if (!window.confirm(`Delete folder "${folderName}"? Channels inside will move to Ungrouped.`)) return;
+  if (!window.confirm(`Delete folder "${folderName}"?`)) return;
   api.deleteFolder(folderName);
   activeFolderFilter = "ALL";
   renderSavedChannels();
 });
 
+// Settings: Export backup
+exportBackupBtn.addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify(api.exportBackup(), null, 2)], {
+    type: "application/json"
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "channel-browser-backup.json";
+  a.click();
+  URL.revokeObjectURL(url);
+  statusEl.textContent = "Backup exported.";
+});
+
+// Settings: Import backup
+importBackupInput.addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    api.importBackup(data);
+    statusEl.textContent = "Backup imported successfully.";
+  } catch {
+    statusEl.textContent = "Invalid backup JSON file.";
+  }
+});
+
+// Settings: Import YouTube subscriptions.csv directly into saved channels
 subsFileInput.addEventListener("change", async (e) => {
   const file = e.target.files?.[0];
   if (!file) return;
@@ -464,12 +494,13 @@ subsFileInput.addEventListener("change", async (e) => {
     return;
   }
 
-  statusEl.textContent = `Loading ${ids.length} subscribed channels...`;
+  statusEl.textContent = `Importing ${ids.length} channels...`;
   const channels = await api.getChannelsByIds(ids);
-  api.saveImportedSubs(channels);
-  renderSubs();
+  channels.forEach((ch) => api.addChannel(ch));
+  statusEl.textContent = `Imported ${channels.length} channels into your Channels tab.`;
 });
 
+// Search
 searchForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const q = channelInput.value.trim();
@@ -492,7 +523,7 @@ searchForm.addEventListener("submit", async (e) => {
 
   searchChannelsSection.classList.toggle("hidden", channels.length === 0);
   searchVideosSection.classList.toggle("hidden", videos.length === 0);
-  renderChannelTiles(searchChannelsGrid, channels, { mode: "external" });
+  renderChannelTiles(searchChannelsGrid, channels, { mode: "search" });
   renderVideoCards(searchVideosGrid, videos);
 
   statusEl.textContent =
@@ -501,10 +532,14 @@ searchForm.addEventListener("submit", async (e) => {
       : `No videos or channels found for "${q}".`;
 });
 
+backFromSearchBtn.addEventListener("click", () => {
+  channelInput.value = "";
+  renderSavedChannels();
+});
+
 tabChannels.addEventListener("click", renderSavedChannels);
-tabSearch.addEventListener("click", () => setMainView("search"));
-tabSubs.addEventListener("click", renderSubs);
 tabHistory.addEventListener("click", renderHistory);
+tabSettings.addEventListener("click", renderSettings);
 tabVideos.addEventListener("click", () => activeChannel && openChannel(activeChannel));
 tabPlaylists.addEventListener("click", openPlaylists);
 backToPlaylistsBtn.addEventListener("click", openPlaylists);
