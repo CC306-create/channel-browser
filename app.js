@@ -25,6 +25,7 @@ const searchChannelsSection = document.getElementById("search-channels-section")
 const searchChannelsGrid = document.getElementById("search-channels-grid");
 const searchVideosSection = document.getElementById("search-videos-section");
 const searchVideosGrid = document.getElementById("search-videos-grid");
+const loadMoreSearchBtn = document.getElementById("load-more-search");
 
 const historyView = document.getElementById("history-view");
 const settingsView = document.getElementById("settings-view");
@@ -61,6 +62,11 @@ const closePlayerBtn = document.getElementById("close-player");
 
 let activeFolderFilter = "ALL"; // "ALL" | folderName
 let activeChannel = null;
+
+let lastSearchQuery = "";
+let activeSearchVideos = [];
+let nextSearchPageToken = "";
+let isLoadingMoreSearch = false;
 
 let activeVideos = [];
 let nextVideosPageToken = "";
@@ -637,20 +643,60 @@ searchForm.addEventListener("submit", async (e) => {
     return;
   }
 
+  lastSearchQuery = q;
+  activeSearchVideos = [];
+  nextSearchPageToken = "";
+  loadMoreSearchBtn.classList.add("hidden");
+
   setMainView("search");
   statusEl.textContent = `Searching "${q}"...`;
-  const { videos, channels } = await api.searchAll(q, { maxVideos: 20, maxChannels: 6 });
+  const { videos, channels, nextPageToken } = await api.searchAll(q, {
+    maxVideos: 20,
+    maxChannels: 6
+  });
+
+  activeSearchVideos = videos;
+  nextSearchPageToken = nextPageToken || "";
 
   searchChannelsSection.classList.toggle("hidden", channels.length === 0);
   searchVideosSection.classList.toggle("hidden", videos.length === 0);
   renderChannelTiles(searchChannelsGrid, channels, { mode: "search" });
-  renderVideoCards(searchVideosGrid, videos);
+  renderVideoCards(searchVideosGrid, activeSearchVideos);
+  loadMoreSearchBtn.classList.toggle("hidden", !nextSearchPageToken);
 
   statusEl.textContent =
     videos.length || channels.length
       ? `Results for "${q}"`
       : `No videos or channels found for "${q}".`;
 });
+
+async function loadMoreSearchVideos() {
+  if (!lastSearchQuery || !nextSearchPageToken || isLoadingMoreSearch) return;
+  isLoadingMoreSearch = true;
+  loadMoreSearchBtn.textContent = "Loading...";
+
+  try {
+    const { videos, nextPageToken } = await api.searchAll(lastSearchQuery, {
+      maxVideos: 20,
+      pageToken: nextSearchPageToken
+    });
+    const startIdx = activeSearchVideos.length;
+    activeSearchVideos = activeSearchVideos.concat(videos);
+    nextSearchPageToken = nextPageToken || "";
+
+    const temp = document.createElement("div");
+    renderVideoCards(temp, videos, { queue: activeSearchVideos, startIndex: startIdx });
+    while (temp.firstChild) {
+      searchVideosGrid.appendChild(temp.firstChild);
+    }
+  } finally {
+    isLoadingMoreSearch = false;
+    loadMoreSearchBtn.textContent = "Load more videos";
+    loadMoreSearchBtn.classList.toggle("hidden", !nextSearchPageToken);
+  }
+}
+
+loadMoreSearchBtn.addEventListener("click", loadMoreSearchVideos);
 
 backFromSearchBtn.addEventListener("click", () => {
   channelInput.value = "";
@@ -669,6 +715,8 @@ window.addEventListener(
       loadMoreChannelVideos();
     } else if (!shortsView.classList.contains("hidden") && nextShortsPageToken) {
       loadMoreChannelShorts();
+    } else if (!searchView.classList.contains("hidden") && nextSearchPageToken) {
+      loadMoreSearchVideos();
     }
   },
   { passive: true }

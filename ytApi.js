@@ -73,24 +73,32 @@ export class YouTubeChannelAPI {
     return res.json();
   }
 
-  async searchAll(query, { maxVideos = 20, maxChannels = 6 } = {}) {
+  async searchAll(query, { maxVideos = 20, maxChannels = 6, pageToken = "" } = {}) {
     const clean = (query || "").trim();
-    if (!clean) return { videos: [], channels: [] };
+    if (!clean) return { videos: [], channels: [], nextPageToken: "" };
 
-    const [videoData, channelData] = await Promise.all([
+    const requests = [
       this.request("search", {
         part: "snippet",
         type: "video",
         maxResults: maxVideos,
-        q: clean
-      }),
-      this.request("search", {
-        part: "snippet",
-        type: "channel",
-        maxResults: maxChannels,
-        q: clean
+        q: clean,
+        pageToken
       })
-    ]);
+    ];
+
+    if (!pageToken) {
+      requests.push(
+        this.request("search", {
+          part: "snippet",
+          type: "channel",
+          maxResults: maxChannels,
+          q: clean
+        })
+      );
+    }
+
+    const [videoData, channelData] = await Promise.all(requests);
 
     const videos = (videoData.items || [])
       .filter((item) => item.id?.videoId)
@@ -112,13 +120,19 @@ export class YouTubeChannelAPI {
         };
       });
 
-    const channelIds = (channelData.items || [])
-      .map((item) => item.id?.channelId || item.snippet?.channelId)
-      .filter(Boolean);
+    let channels = [];
+    if (channelData) {
+      const channelIds = (channelData.items || [])
+        .map((item) => item.id?.channelId || item.snippet?.channelId)
+        .filter(Boolean);
+      channels = channelIds.length ? await this.getChannelsByIds(channelIds) : [];
+    }
 
-    const channels = channelIds.length ? await this.getChannelsByIds(channelIds) : [];
-
-    return { videos, channels };
+    return {
+      videos,
+      channels,
+      nextPageToken: videoData.nextPageToken || ""
+    };
   }
 
   async searchChannel(query) {
