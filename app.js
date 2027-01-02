@@ -34,6 +34,8 @@ const subsFileInput = document.getElementById("subs-file-input");
 
 const videosView = document.getElementById("videos-view");
 const videosGrid = document.getElementById("videos-grid");
+const loadMoreVideosBtn = document.getElementById("load-more-videos");
+
 const playlistsView = document.getElementById("playlists-view");
 const playlistsGrid = document.getElementById("playlists-grid");
 const playlistBar = document.getElementById("playlist-bar");
@@ -55,6 +57,10 @@ const closePlayerBtn = document.getElementById("close-player");
 
 let activeFolderFilter = "ALL"; // "ALL" | folderName
 let activeChannel = null;
+let activeVideos = [];
+let nextVideosPageToken = "";
+let isLoadingMoreVideos = false;
+
 let currentQueue = [];
 let currentIndex = -1;
 let ytPlayer = null;
@@ -207,13 +213,13 @@ function renderChannelTiles(container, channels, { mode = "all" } = {}) {
       const updateBtn = () => {
         const saved = api.isChannelSaved(ch.id);
         btn.className = `add-pill ${saved ? "added" : ""}`;
-        btn.textContent = saved ? "Remove" : "+ Add";
+        btn.textContent = saved ? "Saved" : "+ Add";
       };
       updateBtn();
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
         const folderToUse = activeFolderFilter !== "ALL" ? activeFolderFilter : "";
-        api.toggleSavedChannel(ch, folderToUse);
+        api.addChannel(ch, folderToUse);
         updateBtn();
       });
       controls.appendChild(btn);
@@ -224,8 +230,10 @@ function renderChannelTiles(container, channels, { mode = "all" } = {}) {
   });
 }
 
-function renderVideoCards(container, videos, { allowRemove = false } = {}) {
+function renderVideoCards(container, videos, { allowRemove = false, queue = null, startIndex = 0 } = {}) {
   container.innerHTML = "";
+  const playQueue = queue || videos;
+
   videos.forEach((video, idx) => {
     const card = document.createElement("div");
     card.className = "card";
@@ -258,7 +266,7 @@ function renderVideoCards(container, videos, { allowRemove = false } = {}) {
     card.appendChild(body);
     card.addEventListener("click", (e) => {
       if (e.target.closest(".remove-btn")) return;
-      openPlayer(videos, idx);
+      openPlayer(playQueue, startIndex + idx);
     });
 
     if (allowRemove) {
@@ -290,7 +298,7 @@ function renderSavedChannels() {
     folderAddSection.classList.add("hidden");
     statusEl.textContent = all.length
       ? `${all.length} saved channels`
-      : 'No channels added yet. Search above or import from Settings.';
+      : "No channels added yet. Search above or import from Settings.";
     renderChannelTiles(channelsGrid, all, { mode: "all" });
     return;
   }
@@ -319,24 +327,58 @@ function renderSettings() {
 
 async function openChannel(ch) {
   activeChannel = ch;
+  activeVideos = [];
+  nextVideosPageToken = "";
+  loadMoreVideosBtn.classList.add("hidden");
+
   if (!ch.uploadsPlaylistId) {
     const full = await api.getChannelsByIds([ch.id]);
     if (full[0]) activeChannel = { ...full[0], folder: ch.folder || "" };
   }
   channelAvatar.src = activeChannel.avatar || "";
   channelName.textContent = activeChannel.title || "";
-  saveChannelBtn.textContent = api.isChannelSaved(activeChannel.id) ? "Remove" : "+ Add Channel";
+  saveChannelBtn.textContent = api.isChannelSaved(activeChannel.id) ? "Saved" : "+ Add Channel";
   tabVideos.classList.add("active");
   tabPlaylists.classList.remove("active");
   setMainView("videos");
   statusEl.textContent = `Loading videos for ${activeChannel.title}...`;
 
-  const { items } = await api.getPlaylistPage(activeChannel.uploadsPlaylistId, {
+  const { items, nextPageToken } = await api.getPlaylistPage(activeChannel.uploadsPlaylistId, {
     maxResults: 24,
     channelMeta: activeChannel
   });
+  activeVideos = items;
+  nextVideosPageToken = nextPageToken || "";
   statusEl.textContent = "";
-  renderVideoCards(videosGrid, items);
+  renderVideoCards(videosGrid, activeVideos);
+  loadMoreVideosBtn.classList.toggle("hidden", !nextVideosPageToken);
+}
+
+async function loadMoreChannelVideos() {
+  if (!activeChannel || !nextVideosPageToken || isLoadingMoreVideos) return;
+  isLoadingMoreVideos = true;
+  loadMoreVideosBtn.textContent = "Loading...";
+
+  try {
+    const { items, nextPageToken } = await api.getPlaylistPage(activeChannel.uploadsPlaylistId, {
+      maxResults: 24,
+      pageToken: nextVideosPageToken,
+      channelMeta: activeChannel
+    });
+    const startIdx = activeVideos.length;
+    activeVideos = activeVideos.concat(items);
+    nextVideosPageToken = nextPageToken || "";
+
+    const temp = document.createElement("div");
+    renderVideoCards(temp, items, { queue: activeVideos, startIndex: startIdx });
+    while (temp.firstChild) {
+      videosGrid.appendChild(temp.firstChild);
+    }
+  } finally {
+    isLoadingMoreVideos = false;
+    loadMoreVideosBtn.textContent = "Load more videos";
+    loadMoreVideosBtn.classList.toggle("hidden", !nextVideosPageToken);
+  }
 }
 
 async function openPlaylists() {
@@ -537,6 +579,20 @@ backFromSearchBtn.addEventListener("click", () => {
   renderSavedChannels();
 });
 
+loadMoreVideosBtn.addEventListener("click", loadMoreChannelVideos);
+
+window.addEventListener(
+  "scroll",
+  () => {
+    if (videosView.classList.contains("hidden") || !nextVideosPageToken) return;
+    const nearBottom = window.innerHeight + window.scrollY >= document.body.offsetHeight - 400;
+    if (nearBottom) {
+      loadMoreChannelVideos();
+    }
+  },
+  { passive: true }
+);
+
 tabChannels.addEventListener("click", renderSavedChannels);
 tabHistory.addEventListener("click", renderHistory);
 tabSettings.addEventListener("click", renderSettings);
@@ -546,8 +602,8 @@ backToPlaylistsBtn.addEventListener("click", openPlaylists);
 
 saveChannelBtn.addEventListener("click", () => {
   if (!activeChannel) return;
-  const saved = api.toggleSavedChannel(activeChannel);
-  saveChannelBtn.textContent = saved ? "Remove" : "+ Add Channel";
+  api.addChannel(activeChannel);
+  saveChannelBtn.textContent = "Saved";
 });
 
 nextVideoBtn.addEventListener("click", () => {

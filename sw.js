@@ -1,4 +1,4 @@
-const CACHE = "channel-browser-v10";
+const CACHE = "channel-browser-v11";
 const ASSETS = [
   "./",
   "./index.html",
