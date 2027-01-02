@@ -1,4 +1,4 @@
-import { YouTubeChannelAPI } from "./ytApi.js";
+import { YouTubeChannelAPI, getShortsPlaylistId } from "./ytApi.js";
 
 const API_KEY = "AIzaSyClYaWwRSbmMQPaZrW4CcCLzeHRG3XnKeo";
 const api = new YouTubeChannelAPI({ apiKey: API_KEY });
@@ -36,6 +36,10 @@ const videosView = document.getElementById("videos-view");
 const videosGrid = document.getElementById("videos-grid");
 const loadMoreVideosBtn = document.getElementById("load-more-videos");
 
+const shortsView = document.getElementById("shorts-view");
+const shortsGrid = document.getElementById("shorts-grid");
+const loadMoreShortsBtn = document.getElementById("load-more-shorts");
+
 const playlistsView = document.getElementById("playlists-view");
 const playlistsGrid = document.getElementById("playlists-grid");
 const playlistBar = document.getElementById("playlist-bar");
@@ -45,8 +49,8 @@ const activePlaylistTitle = document.getElementById("active-playlist-title");
 const channelHeader = document.getElementById("channel-header");
 const channelAvatar = document.getElementById("channel-avatar");
 const channelName = document.getElementById("channel-name");
-const saveChannelBtn = document.getElementById("save-channel-btn");
 const tabVideos = document.getElementById("tab-videos");
+const tabShorts = document.getElementById("tab-shorts");
 const tabPlaylists = document.getElementById("tab-playlists");
 
 const playerModal = document.getElementById("player-modal");
@@ -57,9 +61,14 @@ const closePlayerBtn = document.getElementById("close-player");
 
 let activeFolderFilter = "ALL"; // "ALL" | folderName
 let activeChannel = null;
+
 let activeVideos = [];
 let nextVideosPageToken = "";
 let isLoadingMoreVideos = false;
+
+let activeShorts = [];
+let nextShortsPageToken = "";
+let isLoadingMoreShorts = false;
 
 let currentQueue = [];
 let currentIndex = -1;
@@ -77,8 +86,8 @@ window.onYouTubeIframeAPIReady = () => {
 };
 
 function setMainView(viewName) {
-  [channelsView, searchView, historyView, settingsView, videosView, playlistsView].forEach((el) =>
-    el.classList.add("hidden")
+  [channelsView, searchView, historyView, settingsView, videosView, shortsView, playlistsView].forEach(
+    (el) => el.classList.add("hidden")
   );
   [tabChannels, tabHistory, tabSettings].forEach((btn) => btn.classList.remove("active"));
   channelHeader.classList.add("hidden");
@@ -98,6 +107,9 @@ function setMainView(viewName) {
   } else if (viewName === "videos") {
     channelHeader.classList.remove("hidden");
     videosView.classList.remove("hidden");
+  } else if (viewName === "shorts") {
+    channelHeader.classList.remove("hidden");
+    shortsView.classList.remove("hidden");
   } else if (viewName === "playlists") {
     channelHeader.classList.remove("hidden");
     playlistsView.classList.remove("hidden");
@@ -213,7 +225,7 @@ function renderChannelTiles(container, channels, { mode = "all" } = {}) {
       const updateBtn = () => {
         const saved = api.isChannelSaved(ch.id);
         btn.className = `add-pill ${saved ? "added" : ""}`;
-        btn.textContent = saved ? "Saved" : "+ Add";
+        btn.textContent = saved ? "Added" : "+ Add";
       };
       updateBtn();
       btn.addEventListener("click", (e) => {
@@ -337,8 +349,8 @@ async function openChannel(ch) {
   }
   channelAvatar.src = activeChannel.avatar || "";
   channelName.textContent = activeChannel.title || "";
-  saveChannelBtn.textContent = api.isChannelSaved(activeChannel.id) ? "Saved" : "+ Add Channel";
   tabVideos.classList.add("active");
+  tabShorts.classList.remove("active");
   tabPlaylists.classList.remove("active");
   setMainView("videos");
   statusEl.textContent = `Loading videos for ${activeChannel.title}...`;
@@ -381,9 +393,75 @@ async function loadMoreChannelVideos() {
   }
 }
 
+async function openShorts() {
+  if (!activeChannel) return;
+  activeShorts = [];
+  nextShortsPageToken = "";
+  loadMoreShortsBtn.classList.add("hidden");
+
+  tabVideos.classList.remove("active");
+  tabShorts.classList.add("active");
+  tabPlaylists.classList.remove("active");
+  setMainView("shorts");
+
+  const shortsPlaylistId = getShortsPlaylistId(activeChannel.id);
+  if (!shortsPlaylistId) {
+    shortsGrid.innerHTML = "";
+    statusEl.textContent = "No Shorts found for this channel.";
+    return;
+  }
+
+  statusEl.textContent = `Loading Shorts for ${activeChannel.title}...`;
+  try {
+    const { items, nextPageToken } = await api.getPlaylistPage(shortsPlaylistId, {
+      maxResults: 24,
+      channelMeta: activeChannel
+    });
+    activeShorts = items;
+    nextShortsPageToken = nextPageToken || "";
+    statusEl.textContent = items.length ? "" : "No Shorts found for this channel.";
+    renderVideoCards(shortsGrid, activeShorts);
+    loadMoreShortsBtn.classList.toggle("hidden", !nextShortsPageToken);
+  } catch {
+    shortsGrid.innerHTML = "";
+    statusEl.textContent = "No Shorts found for this channel.";
+  }
+}
+
+async function loadMoreChannelShorts() {
+  if (!activeChannel || !nextShortsPageToken || isLoadingMoreShorts) return;
+  const shortsPlaylistId = getShortsPlaylistId(activeChannel.id);
+  if (!shortsPlaylistId) return;
+
+  isLoadingMoreShorts = true;
+  loadMoreShortsBtn.textContent = "Loading...";
+
+  try {
+    const { items, nextPageToken } = await api.getPlaylistPage(shortsPlaylistId, {
+      maxResults: 24,
+      pageToken: nextShortsPageToken,
+      channelMeta: activeChannel
+    });
+    const startIdx = activeShorts.length;
+    activeShorts = activeShorts.concat(items);
+    nextShortsPageToken = nextPageToken || "";
+
+    const temp = document.createElement("div");
+    renderVideoCards(temp, items, { queue: activeShorts, startIndex: startIdx });
+    while (temp.firstChild) {
+      shortsGrid.appendChild(temp.firstChild);
+    }
+  } finally {
+    isLoadingMoreShorts = false;
+    loadMoreShortsBtn.textContent = "Load more shorts";
+    loadMoreShortsBtn.classList.toggle("hidden", !nextShortsPageToken);
+  }
+}
+
 async function openPlaylists() {
   if (!activeChannel) return;
   tabVideos.classList.remove("active");
+  tabShorts.classList.remove("active");
   tabPlaylists.classList.add("active");
   playlistBar.classList.add("hidden");
   setMainView("playlists");
@@ -580,14 +658,17 @@ backFromSearchBtn.addEventListener("click", () => {
 });
 
 loadMoreVideosBtn.addEventListener("click", loadMoreChannelVideos);
+loadMoreShortsBtn.addEventListener("click", loadMoreChannelShorts);
 
 window.addEventListener(
   "scroll",
   () => {
-    if (videosView.classList.contains("hidden") || !nextVideosPageToken) return;
     const nearBottom = window.innerHeight + window.scrollY >= document.body.offsetHeight - 400;
-    if (nearBottom) {
+    if (!nearBottom) return;
+    if (!videosView.classList.contains("hidden") && nextVideosPageToken) {
       loadMoreChannelVideos();
+    } else if (!shortsView.classList.contains("hidden") && nextShortsPageToken) {
+      loadMoreChannelShorts();
     }
   },
   { passive: true }
@@ -597,14 +678,9 @@ tabChannels.addEventListener("click", renderSavedChannels);
 tabHistory.addEventListener("click", renderHistory);
 tabSettings.addEventListener("click", renderSettings);
 tabVideos.addEventListener("click", () => activeChannel && openChannel(activeChannel));
+tabShorts.addEventListener("click", openShorts);
 tabPlaylists.addEventListener("click", openPlaylists);
 backToPlaylistsBtn.addEventListener("click", openPlaylists);
-
-saveChannelBtn.addEventListener("click", () => {
-  if (!activeChannel) return;
-  api.addChannel(activeChannel);
-  saveChannelBtn.textContent = "Saved";
-});
 
 nextVideoBtn.addEventListener("click", () => {
   if (currentIndex + 1 < currentQueue.length) {

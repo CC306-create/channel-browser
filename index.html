@@ -15,7 +15,7 @@
   <header class="topbar">
     <form id="search-form" class="search-row" autocomplete="off">
       <button id="back-from-search" class="tab hidden" type="button">← Back</button>
-      <input id="channel-input" type="search" placeholder="Search videos or channels (e.g. car, metal gear)..." />
+      <input id="channel-input" type="search" placeholder="Search Video or Channels" />
       <button id="search-btn" type="submit">Search</button>
     </form>
 
@@ -31,8 +31,8 @@
         <span id="channel-name"></span>
       </div>
       <div class="tabs">
-        <button id="save-channel-btn" class="tab" type="button">+ Add Channel</button>
         <button id="tab-videos" class="tab active" type="button">Videos</button>
+        <button id="tab-shorts" class="tab" type="button">Shorts</button>
         <button id="tab-playlists" class="tab" type="button">Playlists</button>
       </div>
     </div>
@@ -99,6 +99,11 @@
     <section id="videos-view" class="hidden">
       <div id="videos-grid" class="grid-4"></div>
       <button id="load-more-videos" class="tab load-more-btn hidden" type="button">Load more videos</button>
+    </section>
+
+    <section id="shorts-view" class="hidden">
+      <div id="shorts-grid" class="grid-4"></div>
+      <button id="load-more-shorts" class="tab load-more-btn hidden" type="button">Load more shorts</button>
     </section>
 
     <section id="playlists-view" class="hidden">

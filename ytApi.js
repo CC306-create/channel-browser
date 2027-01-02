@@ -41,6 +41,11 @@ export function getBestThumbUrl(videoId, fallbackUrl = "") {
   return clean;
 }
 
+export function getShortsPlaylistId(channelId) {
+  if (!channelId || !channelId.startsWith("UC")) return "";
+  return `UUSH${channelId.slice(2)}`;
+}
+
 export class YouTubeChannelAPI {
   constructor({
     apiKey,
@@ -290,13 +295,6 @@ export class YouTubeChannelAPI {
     const next = this.getSavedChannels().filter((c) => c.id !== channelId);
     writeJson(this.keys.channels, next);
     return false;
-  }
-
-  toggleSavedChannel(channelRecord, folder = "") {
-    if (this.isChannelSaved(channelRecord.id)) {
-      return this.removeChannel(channelRecord.id);
-    }
-    return this.addChannel(channelRecord, folder);
   }
 
   // Backup Export / Import
